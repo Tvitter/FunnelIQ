@@ -1,0 +1,62 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "System user with role-based access control.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "description": "User's email address." },
+        "role": { "type": "string", "enum": ["admin", "analyst", "viewer"], "description": "User's role in the system." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Timestamp when the user was created." }
+      },
+      "required": ["email", "role", "createdAt"]
+    },
+    "Campaign": {
+      "title": "Campaign",
+      "description": "A marketing campaign containing multiple funnel stages.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Campaign name." },
+        "description": { "type": "string", "description": "Campaign description." },
+        "status": { "type": "string", "enum": ["draft", "active", "paused", "archived"], "description": "Current status of the campaign." },
+        "ownerId": { "type": "string", "description": "UID of the user who created the campaign." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Timestamp when the campaign was created." },
+        "archivedAt": { "type": "string", "format": "date-time", "description": "Timestamp when the campaign was archived." }
+      },
+      "required": ["name", "status", "ownerId", "createdAt"]
+    },
+    "Stage": {
+      "title": "Stage",
+      "description": "A specific stage within a campaign funnel.",
+      "type": "object",
+      "properties": {
+        "campaignId": { "type": "string", "description": "ID of the parent campaign." },
+        "label": { "type": "string", "description": "Display label for the stage." },
+        "position": { "type": "integer", "description": "0-indexed position in the funnel." },
+        "targetConversion": { "type": "number", "description": "Target conversion rate for this stage." },
+        "color": { "type": "string", "description": "Color hex code for visualization." }
+      },
+      "required": ["campaignId", "label", "position"]
+    },
+    "Event": {
+      "title": "Event",
+      "description": "A tracking event representing a user reaching a funnel stage.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "ID of the tracked user." },
+        "campaignId": { "type": "string", "description": "ID of the campaign." },
+        "stageId": { "type": "string", "description": "ID of the stage reached." },
+        "sessionId": { "type": "string", "description": "Unique session identifier." },
+        "metadata": { "type": "object", "description": "Additional event metadata." },
+        "ts": { "type": "string", "format": "date-time", "description": "Timestamp of the event." }
+      },
+      "required": ["userId", "campaignId", "stageId", "ts"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": "User", "description": "User profiles and roles." },
+    "/campaigns/{campaignId}": { "schema": "Campaign", "description": "Marketing campaigns." },
+    "/campaigns/{campaignId}/stages/{stageId}": { "schema": "Stage", "description": "Stages within a campaign." },
+    "/events/{eventId}": { "schema": "Event", "description": "Raw event tracking data." }
+  }
+}

@@ -1,0 +1,148 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Fields:
+    //   - email: string (required, email format)
+    //   - role: string (required, enum: admin, analyst, viewer)
+    //   - createdAt: timestamp (required)
+    //
+    // Collection: campaigns
+    // Fields:
+    //   - name: string (required, 1-100 chars)
+    //   - description: string (optional, 0-500 chars)
+    //   - status: string (required, enum: draft, active, paused, archived)
+    //   - ownerId: string (required, immutable)
+    //   - createdAt: timestamp (required, immutable)
+    //   - archivedAt: timestamp (optional)
+    //
+    // Collection: campaigns/{campaignId}/stages
+    // Fields:
+    //   - campaignId: string (required, immutable)
+    //   - label: string (required, 1-50 chars)
+    //   - position: int (required, >= 0)
+    //   - targetConversion: number (optional, 0-1)
+    //   - color: string (optional, hex format)
+    //
+    // Collection: events
+    // Fields:
+    //   - userId: string (required)
+    //   - campaignId: string (required)
+    //   - stageId: string (required)
+    //   - sessionId: string (optional)
+    //   - metadata: map (optional)
+    //   - ts: timestamp (required)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+         (request.auth.token.email == "tvishamathur2003@gmail.com" && request.auth.token.email_verified == true));
+    }
+
+    function isAnalyst() {
+      return isAuthenticated() && 
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'analyst' || isAdmin());
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return hasOnlyAllowedFields(['email', 'role', 'createdAt']) &&
+             data.email is string && isValidEmail(data.email) &&
+             data.role in ['admin', 'analyst', 'viewer'] &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidCampaign(data) {
+      return hasOnlyAllowedFields(['name', 'description', 'status', 'ownerId', 'createdAt', 'archivedAt']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+             data.status in ['draft', 'active', 'paused', 'archived'] &&
+             data.ownerId is string &&
+             data.createdAt is timestamp &&
+             (!('archivedAt' in data) || data.archivedAt is timestamp);
+    }
+
+    function isValidStage(data) {
+      return hasOnlyAllowedFields(['campaignId', 'label', 'position', 'targetConversion', 'color']) &&
+             data.campaignId is string &&
+             data.label is string && data.label.size() > 0 && data.label.size() <= 50 &&
+             data.position is int && data.position >= 0 &&
+             (!('targetConversion' in data) || (data.targetConversion is number && data.targetConversion >= 0 && data.targetConversion <= 1)) &&
+             (!('color' in data) || (data.color is string && data.color.matches("^#[0-9a-fA-F]{6}$")));
+    }
+
+    function isValidEvent(data) {
+      return hasOnlyAllowedFields(['userId', 'campaignId', 'stageId', 'sessionId', 'metadata', 'ts']) &&
+             data.userId is string &&
+             data.campaignId is string &&
+             data.stageId is string &&
+             (!('sessionId' in data) || data.sessionId is string) &&
+             (!('metadata' in data) || data.metadata is map) &&
+             data.ts is timestamp;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isAuthenticated() && (isOwner(userId) || isAdmin());
+      allow create: if isAuthenticated() && isValidUser(request.resource.data) && 
+                    (isOwner(userId) || isAdmin());
+      allow update: if isAuthenticated() && isValidUser(request.resource.data) && 
+                    (isAdmin() || (isOwner(userId) && request.resource.data.role == resource.data.role));
+    }
+
+    match /campaigns/{campaignId} {
+      allow read: if isAuthenticated();
+      allow create: if isAnalyst() && isValidCampaign(request.resource.data) && 
+                    request.resource.data.ownerId == request.auth.uid;
+      allow update: if isAnalyst() && isValidCampaign(request.resource.data) && 
+                    (isAdmin() || resource.data.ownerId == request.auth.uid) &&
+                    request.resource.data.ownerId == resource.data.ownerId &&
+                    request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isAdmin();
+
+      match /stages/{stageId} {
+        allow read: if isAuthenticated();
+        allow write: if isAnalyst() && isValidStage(request.resource.data) &&
+                     (isAdmin() || get(/databases/$(database)/documents/campaigns/$(campaignId)).data.ownerId == request.auth.uid);
+      }
+    }
+
+    match /events/{eventId} {
+      allow read: if isAnalyst();
+      allow create: if isAuthenticated() && isValidEvent(request.resource.data);
+      allow update, delete: if isAdmin();
+    }
+  }
+}
